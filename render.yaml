@@ -1,0 +1,10 @@
+# Configuración para Render (https://render.com) — despliegue en un clic con "Blueprint".
+services:
+  - type: web
+    name: mi-patrimonio
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeploy: true

@@ -38,11 +38,17 @@ npm start        # abre http://localhost:3000
 npm test         # tests de la API con precios simulados
 ```
 
-## Tenerlo en el móvil
+## Tenerlo en el móvil (Render, gratis)
 
-Para verlo desde cualquier sitio, súbelo a un hosting de Node gratuito, por ejemplo
-[Render](https://render.com): *New → Web Service*, conecta este repositorio, comando de
-arranque `npm start`. Luego abre la URL en el móvil y "Añadir a pantalla de inicio".
+El repo incluye `render.yaml`, así que Render lo configura solo:
+
+1. Entra en [render.com](https://render.com) y regístrate con tu cuenta de GitHub.
+2. *New → Blueprint* y elige el repositorio `mapa-app` (y la rama donde esté el código).
+3. Pulsa *Apply*. En 1-2 minutos tendrás una URL tipo `https://mi-patrimonio.onrender.com`.
+4. Ábrela en el móvil → menú del navegador → *Añadir a pantalla de inicio*.
+
+Cada vez que se suba un cambio a esa rama, Render lo vuelve a publicar solo.
+En el plan gratuito el servidor se duerme tras 15 min sin uso: la primera carga puede tardar ~1 min.
 
 ## Estructura
 
