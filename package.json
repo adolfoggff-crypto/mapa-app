@@ -1,0 +1,14 @@
+{
+  "name": "mapa-patrimonio",
+  "version": "1.0.0",
+  "description": "Panel para ver todo tu patrimonio de inversiones (Revolut, MyInvestor, CaixaBank...) con precios en directo",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

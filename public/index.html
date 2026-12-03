@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Mi patrimonio</title>
+  <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>Mi patrimonio</h1>
+    <div class="actions">
+      <span id="status" class="status" aria-live="polite"></span>
+      <button id="btn-refresh" class="icon-btn" title="Actualizar precios" aria-label="Actualizar precios">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>
+      </button>
+      <button id="btn-privacy" class="icon-btn" title="Ocultar importes" aria-label="Ocultar importes" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+      </button>
+      <details class="menu">
+        <summary class="icon-btn" title="Más opciones" aria-label="Más opciones">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
+        </summary>
+        <div class="menu-list">
+          <button id="btn-export">Exportar copia (JSON)</button>
+          <label class="as-button">Importar copia<input id="file-import" type="file" accept="application/json" hidden /></label>
+          <button id="btn-reset" class="danger">Borrar todo</button>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero card" aria-labelledby="total-label">
+      <div id="total-label" class="label">Valor total</div>
+      <div id="total" class="hero-number money">—</div>
+      <div class="hero-sub">
+        <div><span class="label">Hoy</span> <span id="day" class="delta">—</span></div>
+        <div><span class="label">Rentabilidad</span> <span id="pl" class="delta">—</span></div>
+        <div><span class="label">Invertido</span> <span id="invested" class="money">—</span></div>
+      </div>
+    </section>
+
+    <section class="card" id="history-card">
+      <div class="card-head">
+        <h2>Evolución</h2>
+        <div class="seg" role="group" aria-label="Rango">
+          <button data-range="30" aria-pressed="false">1M</button>
+          <button data-range="90" aria-pressed="false">3M</button>
+          <button data-range="365" aria-pressed="false">1A</button>
+          <button data-range="0" aria-pressed="true">Todo</button>
+        </div>
+      </div>
+      <div id="history" class="history"></div>
+    </section>
+
+    <div class="grid2">
+      <section class="card">
+        <h2>Por plataforma</h2>
+        <div id="by-platform"></div>
+      </section>
+      <section class="card">
+        <h2>Por tipo de activo</h2>
+        <div id="by-category"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Posiciones</h2>
+        <button id="btn-add" class="primary">+ Añadir</button>
+      </div>
+      <div id="positions"></div>
+    </section>
+  </main>
+
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+
+  <dialog id="dlg">
+    <form id="form" method="dialog">
+      <h2 id="dlg-title">Añadir posición</h2>
+
+      <label>Plataforma
+        <input name="platform" list="platform-list" required placeholder="Revolut, MyInvestor, CaixaBank…" autocomplete="off" />
+        <datalist id="platform-list"></datalist>
+      </label>
+
+      <fieldset class="seg wide" role="radiogroup">
+        <legend>¿Qué es?</legend>
+        <label><input type="radio" name="mode" value="live" checked /> Cotiza (acción, ETF, fondo, cripto)</label>
+        <label><input type="radio" name="mode" value="manual" /> Saldo o valor manual</label>
+      </fieldset>
+
+      <div data-show="live">
+        <label>Buscar activo (nombre, ticker o ISIN)
+          <input id="search" type="search" placeholder="Ej: Apple, VWCE, IE00B03HD191, BTC-EUR" autocomplete="off" />
+        </label>
+        <ul id="results" class="results"></ul>
+        <div class="row">
+          <label>Símbolo
+            <input name="symbol" placeholder="AAPL" autocomplete="off" />
+          </label>
+          <label>Cantidad (participaciones)
+            <input name="quantity" type="number" step="any" min="0" inputmode="decimal" />
+          </label>
+        </div>
+        <p id="preview" class="hint"></p>
+      </div>
+
+      <div data-show="manual" hidden>
+        <label>Valor actual (€)
+          <input name="value" type="number" step="any" inputmode="decimal" />
+        </label>
+      </div>
+
+      <div class="row">
+        <label>Nombre
+          <input name="name" placeholder="Se rellena solo al buscar" />
+        </label>
+        <label>Tipo
+          <select name="category"></select>
+        </label>
+      </div>
+
+      <label>Total invertido (€) <span class="opt">opcional, para calcular rentabilidad</span>
+        <input name="invested" type="number" step="any" min="0" inputmode="decimal" />
+      </label>
+
+      <div class="dlg-actions">
+        <button type="button" id="btn-delete" class="danger" hidden>Eliminar</button>
+        <span class="spacer"></span>
+        <button type="button" id="btn-cancel">Cancelar</button>
+        <button type="submit" class="primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
