@@ -14,6 +14,13 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Patrimonio" />
   <link rel="stylesheet" href="styles.css" />
+  <script>
+    // Aplica el tema guardado antes de pintar (evita el parpadeo)
+    try {
+      const t = JSON.parse(localStorage.getItem('patrimonio.prefs.v1') || '{}').theme;
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    } catch {}
+  </script>
 </head>
 <body>
   <header class="topbar">
@@ -31,6 +38,13 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
         </summary>
         <div class="menu-list">
+          <div class="menu-label">Tema</div>
+          <div class="seg theme-seg" role="group" aria-label="Tema">
+            <button data-theme-opt="auto" aria-pressed="true">Auto</button>
+            <button data-theme-opt="light" aria-pressed="false">Claro</button>
+            <button data-theme-opt="dark" aria-pressed="false">Oscuro</button>
+          </div>
+          <hr class="menu-sep" />
           <button id="btn-export">Exportar copia (JSON)</button>
           <label class="as-button">Importar copia<input id="file-import" type="file" accept="application/json" hidden /></label>
           <button id="btn-reset" class="danger">Borrar todo</button>

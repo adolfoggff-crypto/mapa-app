@@ -325,6 +325,7 @@ function renderHistory() {
 
   if (prefs.range === 'hoy') {
     if (!positions.length) { root.innerHTML = '<div class="empty">Añade posiciones para ver cómo se mueve tu cartera durante el día.</div>'; return; }
+    if (!liveSymbols().length) { root.innerHTML = '<div class="empty">Todas tus posiciones son saldos manuales, así que no se mueven durante el día. Añade acciones, ETFs, fondos o cripto para verlo en directo.</div>'; return; }
     const r = intradaySeries();
     if (r.loading || r.missing) { root.innerHTML = '<div class="empty">Cargando precios de hoy…</div>'; return; }
     if (r.data.length < 2) {
@@ -628,6 +629,26 @@ $('#positions').addEventListener('keydown', (ev) => {
   }
 });
 
+// Tema: auto (sigue al sistema), claro u oscuro
+function applyTheme() {
+  const t = prefs.theme === 'light' || prefs.theme === 'dark' ? prefs.theme : 'auto';
+  if (t === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  for (const b of document.querySelectorAll('[data-theme-opt]')) b.setAttribute('aria-pressed', String(b.dataset.themeOpt === t));
+  const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  for (const m of document.querySelectorAll('meta[name=theme-color]')) {
+    if (t === 'auto') m.content = m.media.includes('dark') ? '#141414' : '#f6f6f4';
+    else m.content = dark ? '#141414' : '#f6f6f4';
+  }
+}
+for (const b of document.querySelectorAll('[data-theme-opt]')) {
+  b.addEventListener('click', () => {
+    prefs.theme = b.dataset.themeOpt;
+    save(KEY_PREFS, prefs);
+    applyTheme();
+  });
+}
+
 function applyPrivacy() {
   document.body.classList.toggle('private', prefs.privacy);
   $('#btn-privacy').setAttribute('aria-pressed', String(prefs.privacy));
@@ -705,6 +726,7 @@ window.addEventListener('resize', () => {
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, REFRESH_MS);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 
+applyTheme();
 applyPrivacy();
 render();
 refresh();

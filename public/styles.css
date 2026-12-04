@@ -245,3 +245,10 @@ fieldset.seg label:has(input:checked) { background: var(--surface-1); box-shadow
   .pos .chg { grid-column: 1 / -1; text-align: left; }
   .pos .chg:empty { display: none; }
 }
+
+.menu-label { font-size: 12px; color: var(--text-secondary); padding: 4px 10px 4px; }
+.theme-seg { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 4px 4px; }
+.menu-list .theme-seg button { text-align: center; padding: 6px 4px; }
+.menu-list .theme-seg button:hover { background: transparent; color: var(--text-primary); }
+.menu-list .theme-seg button[aria-pressed="true"] { background: var(--surface-1); }
+.menu-sep { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
