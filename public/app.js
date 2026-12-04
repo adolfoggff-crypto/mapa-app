@@ -336,6 +336,7 @@ function renderHistory() {
     drawChart(root, r.data, {
       ref: r.ref,
       refLabel: 'ayer',
+      live: true,
       axisFmt: (d) => tfmt.format(d),
       tipDate: (d) => `Hoy, ${tfmt.format(d)}`,
       tipDiff: (p) => `${signedEur(p.v - r.ref)} (${pctFmt.format(r.ref ? p.v / r.ref - 1 : 0)}) vs ayer`,
@@ -378,9 +379,13 @@ function drawChart(root, data, opts) {
   const ticks = 4;
   const gy = Array.from({ length: ticks }, (_, i) => lo + ((hi - lo) * i) / (ticks - 1));
   const span = hi - lo;
+  const cur = opts.currency || 'EUR';
+  const digits = span < 1 ? 3 : span < 40 ? 2 : 0;
   const axisMoney = span < 4000
-    ? new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: span < 40 ? 2 : 0, minimumFractionDigits: span < 40 ? 2 : 0 })
-    : eurShort;
+    ? new Intl.NumberFormat('es-ES', { style: 'currency', currency: cur, maximumFractionDigits: digits, minimumFractionDigits: digits })
+    : new Intl.NumberFormat('es-ES', { style: 'currency', currency: cur, notation: 'compact', maximumFractionDigits: 1 });
+  const valueFmt = new Intl.NumberFormat('es-ES', { style: 'currency', currency: cur, maximumSignificantDigits: Math.max(6, Math.ceil(Math.log10(Math.abs(hi) || 1)) + 2) });
+  const moneyCls = opts.private === false ? '' : 'money';
   const path = data.map((p, i) => `${i ? 'L' : 'M'}${X(xs[i]).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
   const area = `${path}L${X(x1).toFixed(1)},${H - m.b}L${X(x0).toFixed(1)},${H - m.b}Z`;
   const refLine = opts.ref != null
@@ -392,14 +397,14 @@ function drawChart(root, data, opts) {
   root.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución del valor total">
       <g class="axis">
-        ${gy.map((v) => `<line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="money" x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${esc(axisMoney.format(v))}</text>`).join('')}
+        ${gy.map((v) => `<line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="${moneyCls}" x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${esc(axisMoney.format(v))}</text>`).join('')}
         <text x="${m.l}" y="${H - 4}">${esc(opts.axisFmt(data[0].d))}</text>
         <text x="${W - m.r}" y="${H - 4}" text-anchor="end">${esc(opts.axisFmt(last.d))}</text>
       </g>
       ${refLine}
       <path class="area" d="${area}"/>
       <path class="line" d="${path}"/>
-      ${opts.ref != null ? `<circle class="live-dot" cx="${X(x1)}" cy="${Y(last.v)}" r="4"/>` : ''}
+      ${opts.live ? `<circle class="live-dot" cx="${X(x1)}" cy="${Y(last.v)}" r="4"/>` : ''}
       <line class="cross" y1="${m.t}" y2="${H - m.b}" visibility="hidden"/>
       <circle class="dot" r="4.5" visibility="hidden"/>
       <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" class="hit"/>
@@ -420,7 +425,7 @@ function drawChart(root, data, opts) {
     cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
     dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.setAttribute('visibility', 'visible');
     const diff = opts.tipDiff(p, data[best - 1]);
-    showTip(`<div class="muted">${esc(opts.tipDate(p.d))}</div><b class="money">${esc(eur.format(p.v))}</b>${diff ? `<div class="muted money">${esc(diff)}</div>` : ''}`, ev.clientX, ev.clientY);
+    showTip(`<div class="muted">${esc(opts.tipDate(p.d))}</div><b class="${moneyCls}">${esc(cur === 'EUR' && opts.private !== false ? eur.format(p.v) : valueFmt.format(p.v))}</b>${diff ? `<div class="muted ${moneyCls}">${esc(diff)}</div>` : ''}`, ev.clientX, ev.clientY);
   };
   hit.addEventListener('pointermove', move);
   hit.addEventListener('pointerdown', move);
@@ -430,6 +435,8 @@ function drawChart(root, data, opts) {
 // ---------- tooltip ----------
 const tip = $('#tooltip');
 function showTip(html, x, y) {
+  const host = document.querySelector('dialog[open]') || document.body; // los diálogos tapan todo lo demás
+  if (tip.parentElement !== host) host.append(tip);
   tip.innerHTML = html;
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -615,12 +622,142 @@ $('#btn-delete').addEventListener('click', () => {
   render();
 });
 
+// ---------- ficha de un activo ----------
+const detailDlg = $('#detail');
+const DETAIL_RANGES = { '1d': 'Hoy', '5d': '5D', '1mo': '1M', '6mo': '6M', '1y': '1A', '5y': '5A' };
+const RANGE_WORD = { '1d': 'hoy', '5d': 'en 5 días', '1mo': 'en 1 mes', '6mo': 'en 6 meses', '1y': 'en 1 año', '5y': 'en 5 años' };
+let detailId = null;
+let detailRange = '1d';
+let detailReq = 0;
+
+$('#d-ranges').innerHTML = Object.entries(DETAIL_RANGES)
+  .map(([k, label]) => `<button type="button" data-r="${k}" aria-pressed="false">${label}</button>`).join('');
+
+function openDetail(p) {
+  if (!p) return;
+  if (p.mode !== 'live') { openDialog(p); return; }
+  detailId = p.id;
+  detailRange = '1d';
+  $('#d-chart').innerHTML = '<div class="empty">Cargando gráfica…</div>';
+  renderDetailInfo(null);
+  detailDlg.showModal();
+  loadDetailChart();
+}
+
+async function loadDetailChart() {
+  const p = positions.find((x) => x.id === detailId);
+  if (!p) return;
+  for (const b of $('#d-ranges').children) b.setAttribute('aria-pressed', String(b.dataset.r === detailRange));
+  const req = ++detailReq;
+  try {
+    const res = await fetch(`api/chart?symbol=${encodeURIComponent(p.symbol)}&range=${detailRange}`);
+    const c = await res.json();
+    if (req !== detailReq || !detailDlg.open) return;
+    if (!res.ok) throw new Error(c.error || `Error ${res.status}`);
+    renderDetailInfo(c);
+    drawDetailChart(c);
+  } catch (e) {
+    if (req !== detailReq) return;
+    $('#d-chart').innerHTML = `<div class="empty">No se pudo cargar la gráfica (${esc(e.message)}).</div>`;
+  }
+}
+
+function drawDetailChart(c) {
+  const root = $('#d-chart');
+  const data = c.t.map((t, i) => ({ d: new Date(t), v: c.p[i] }));
+  if (detailRange === '1d' && c.price != null && data.length && Date.now() - data.at(-1).d.getTime() < 15 * 60000) {
+    data.push({ d: new Date(Math.max(Date.now(), data.at(-1).d.getTime() + 1)), v: c.price });
+  }
+  if (data.length < 2) {
+    root.innerHTML = '<div class="empty">No hay suficientes datos para este rango. Los fondos solo tienen un precio al día: prueba con 1M o más.</div>';
+    return;
+  }
+  const sameDay = new Date(data[0].d).toDateString() === new Date().toDateString();
+  const hm = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' });
+  const dm = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' });
+  const dmh = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const my = new Intl.DateTimeFormat('es-ES', { month: 'short', year: 'numeric' });
+  const dmy = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+  const axisFmt = detailRange === '1d' ? (d) => (sameDay ? hm.format(d) : dmh.format(d))
+    : detailRange === '5y' || detailRange === '1y' ? (d) => my.format(d) : (d) => dm.format(d);
+  const tipDate = ['1d', '5d', '1mo'].includes(detailRange) ? (d) => dmh.format(d) : (d) => dmy.format(d);
+  const priceFmt = new Intl.NumberFormat('es-ES', { style: 'currency', currency: c.currency, maximumSignificantDigits: 6 });
+  const ref = c.prevClose;
+  drawChart(root, data, {
+    currency: c.currency,
+    private: false,
+    ref: ref ?? undefined,
+    refLabel: detailRange === '1d' ? 'cierre anterior' : 'inicio',
+    live: detailRange === '1d',
+    axisFmt,
+    tipDate,
+    tipDiff: (pt) => (ref ? `${pctFmt.format(pt.v / ref - 1)} (${priceFmt.format(pt.v - ref)})` : ''),
+  });
+}
+
+function renderDetailInfo(c) {
+  const p = positions.find((x) => x.id === detailId);
+  if (!p) return;
+  const e = evaluate(p);
+  const q = e.q;
+  $('#d-name').textContent = p.name || p.symbol;
+  $('#d-sub').textContent = [p.symbol, q?.exchange, p.platform].filter(Boolean).join(' · ');
+
+  const price = c?.price ?? q?.price;
+  const cur = c?.currency ?? q?.currency ?? 'EUR';
+  const priceFmt = new Intl.NumberFormat('es-ES', { style: 'currency', currency: cur, maximumSignificantDigits: 6 });
+  $('#d-price').textContent = price != null ? priceFmt.format(price) : '—';
+  const chg = $('#d-chg');
+  chg.classList.remove('up', 'down');
+  const ref = c ? c.prevClose : q?.prevClose;
+  if (price != null && ref) {
+    const d = price - ref;
+    chg.textContent = `${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${pctFmt.format(d / ref)} ${RANGE_WORD[c ? detailRange : '1d']}`;
+    if (d > 0) chg.classList.add('up');
+    if (d < 0) chg.classList.add('down');
+  } else chg.textContent = '';
+
+  const rows = [['Cantidad', esc(num.format(p.quantity))]];
+  if (e.ok) {
+    rows.push(['Valor', `<span class="money">${esc(eur.format(e.value))}</span>`]);
+    const day = e.value - e.prev;
+    rows.push(['Hoy', `<span class="${day > 0 ? 'up' : day < 0 ? 'down' : ''}"><span class="money">${esc(signedEur(day))}</span></span>`]);
+  }
+  const inv = Number(p.invested);
+  if (inv > 0) {
+    rows.push(['Invertido', `<span class="money">${esc(eur.format(inv))}</span>`]);
+    if (e.ok) {
+      const pl = e.value - inv;
+      rows.push(['Rentabilidad', `<span class="${pl >= 0 ? 'up' : 'down'}"><span class="money">${esc(signedEur(pl))}</span> (${esc(pctFmt.format(pl / inv))})</span>`]);
+    }
+  }
+  const old = staleNote(q);
+  if (old) rows.push(['Aviso', `<span class="warn">${esc(old)}</span>`]);
+  $('#d-stats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+}
+
+$('#d-ranges').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-r]');
+  if (!b || b.dataset.r === detailRange) return;
+  detailRange = b.dataset.r;
+  $('#d-chart').innerHTML = '<div class="empty">Cargando gráfica…</div>';
+  loadDetailChart();
+});
+$('#d-close').addEventListener('click', () => detailDlg.close());
+$('#d-edit').addEventListener('click', () => {
+  const p = positions.find((x) => x.id === detailId);
+  detailDlg.close();
+  openDialog(p);
+});
+detailDlg.addEventListener('click', (ev) => { if (ev.target === detailDlg) detailDlg.close(); });
+detailDlg.addEventListener('close', () => { detailReq++; hideTip(); });
+
 // ---------- acciones generales ----------
 $('#btn-add').addEventListener('click', () => openDialog());
 $('#btn-refresh').addEventListener('click', refresh);
 $('#positions').addEventListener('click', (ev) => {
   const row = ev.target.closest('.pos');
-  if (row) openDialog(positions.find((p) => p.id === row.dataset.id));
+  if (row) openDetail(positions.find((p) => p.id === row.dataset.id));
 });
 $('#positions').addEventListener('keydown', (ev) => {
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList.contains('pos')) {
@@ -719,11 +856,15 @@ document.addEventListener('click', (ev) => {
 let resizeTimer;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(renderHistory, 150);
+  resizeTimer = setTimeout(() => { renderHistory(); if (detailDlg.open) loadDetailChart(); }, 150);
 });
 
 // Actualización en directo: cada minuto mientras la pestaña está visible.
-setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, REFRESH_MS);
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  refresh();
+  if (detailDlg.open) loadDetailChart();
+}, REFRESH_MS);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 
 applyTheme();

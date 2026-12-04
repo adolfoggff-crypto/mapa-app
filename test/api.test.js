@@ -23,7 +23,7 @@ before(async () => {
       return Response.json({ quotes: [{ symbol: '0P0000YXJO.F', longname: 'Vanguard Global Stock Index', quoteType: 'MUTUALFUND', exchDisp: 'Frankfurt' }] });
     }
     const sym = decodeURIComponent(u.pathname.split('/').pop());
-    if (u.searchParams.get('interval') === '5m' && FAKE[sym]) {
+    if (u.searchParams.get('interval') !== '1d' && FAKE[sym]) {
       const r = structuredClone(FAKE[sym]);
       r.chart.result[0].timestamp = [1000, 1300, 1600, 1900].slice(0, r.chart.result[0].indicators.quote[0].close.length);
       return Response.json(r);
@@ -56,6 +56,17 @@ test('serie intradía en EUR, sin huecos', async () => {
   assert.deepEqual(series.AAPL.p, [171, 175.5, 180]);
   assert.deepEqual(series['VUSA.L'].p, [105.6, 108]);
   assert.ok(errors.NOPE);
+});
+
+test('gráfica de un activo en su divisa (peniques -> libras)', async () => {
+  const r = await fetch(`${base}/api/chart?symbol=VUSA.L&range=5d`);
+  const body = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(body.currency, 'GBP');
+  assert.equal(body.price, 90);
+  assert.deepEqual(body.p, [88, 90]);
+  assert.equal((await fetch(`${base}/api/chart?symbol=AAPL&range=99y`)).status, 400);
+  assert.equal((await fetch(`${base}/api/chart?symbol=NOPE&range=1d`)).status, 502);
 });
 
 test('busca por ISIN', async () => {

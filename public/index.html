@@ -159,6 +159,28 @@
     </form>
   </dialog>
 
+  <dialog id="detail" class="detail" aria-labelledby="d-name">
+    <div class="detail-body">
+      <div class="detail-head">
+        <div class="detail-title">
+          <h2 id="d-name"></h2>
+          <div id="d-sub" class="label"></div>
+        </div>
+        <button type="button" id="d-close" class="icon-btn" aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <div class="d-price"><span id="d-price"></span> <span id="d-chg" class="delta"></span></div>
+      <div id="d-ranges" class="seg" role="group" aria-label="Rango"></div>
+      <div id="d-chart" class="history"></div>
+      <dl id="d-stats" class="d-stats"></dl>
+      <div class="dlg-actions">
+        <span class="spacer"></span>
+        <button type="button" id="d-edit">Editar posición</button>
+      </div>
+    </div>
+  </dialog>
+
   <script type="module" src="app.js"></script>
 </body>
 </html>

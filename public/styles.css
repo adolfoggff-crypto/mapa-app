@@ -252,3 +252,18 @@ fieldset.seg label:has(input:checked) { background: var(--surface-1); box-shadow
 .menu-list .theme-seg button:hover { background: transparent; color: var(--text-primary); }
 .menu-list .theme-seg button[aria-pressed="true"] { background: var(--surface-1); }
 .menu-sep { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
+
+/* Ficha de un activo */
+.detail { width: min(640px, calc(100vw - 24px)); }
+.detail-body { padding: 18px; display: grid; gap: 12px; }
+.detail-head { display: flex; align-items: flex-start; gap: 8px; }
+.detail-title { flex: 1; min-width: 0; }
+.detail-head h2 { margin: 0; font-size: 18px; }
+.d-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+#d-price { font-size: 30px; font-weight: 650; letter-spacing: -0.02em; }
+#d-ranges { justify-self: start; max-width: 100%; overflow-x: auto; }
+.detail .history { height: 220px; }
+.d-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px 16px; margin: 0; }
+.d-stats dt { font-size: 12px; color: var(--text-secondary); }
+.d-stats dd { margin: 0; font-weight: 600; }
+.d-stats .warn { color: var(--bad); }
