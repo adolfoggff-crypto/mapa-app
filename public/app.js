@@ -245,7 +245,8 @@ function positionRow(p) {
   } else if (!e.ok) {
     sub = `${esc(p.symbol)} · <span class="warn">${esc(e.error ? 'sin precio: ' + e.error : 'cargando…')}</span>`;
   } else {
-    sub = `${esc(num.format(p.quantity))} × <span class="money">${esc(formatPrice(e.q))}</span>`;
+    const old = staleNote(e.q);
+    sub = `${esc(num.format(p.quantity))} × <span class="money">${esc(formatPrice(e.q))}</span> · ${esc(p.symbol)}${e.q.exchange ? ` (${esc(e.q.exchange)})` : ''}${old ? ` · <span class="warn">${esc(old)}</span>` : ''}`;
     const dp = e.q.prevCloseEUR ? e.q.priceEUR / e.q.prevCloseEUR - 1 : 0;
     chg = `<span class="${dp > 0 ? 'up' : dp < 0 ? 'down' : 'muted'}">${esc(pctFmt.format(dp))} hoy</span>`;
   }
@@ -261,6 +262,16 @@ function positionRow(p) {
       <div class="sub">${sub}</div>
       <div class="chg">${chg}</div>
     </div>`;
+}
+
+// Días desde la última cotización (bolsas pequeñas pueden tener precios de hace días)
+function staleDays(q) {
+  if (!q?.time) return 0;
+  return Math.floor((Date.now() - q.time) / 86400000);
+}
+function staleNote(q) {
+  const d = staleDays(q);
+  return d >= 4 ? `precio de hace ${d} días` : '';
 }
 
 function formatPrice(q) {
@@ -505,6 +516,7 @@ async function doSearch(q) {
     list.innerHTML = data.results
       .map((r, i) => `<li><button type="button" data-i="${i}"><span>${esc(r.name)}</span><small>${esc(r.symbol)} · ${esc(r.type || '')} · ${esc(r.exchange || '')}</small></button></li>`)
       .join('');
+    fillResultPrices(list, data.results);
     list.onclick = (ev) => {
       const b = ev.target.closest('button[data-i]');
       if (!b) return;
@@ -521,6 +533,29 @@ async function doSearch(q) {
   }
 }
 
+// Muestra el precio de cada resultado para elegir bien la bolsa
+async function fillResultPrices(list, results) {
+  const syms = results.map((r) => r.symbol).filter((x) => /^[A-Za-z0-9.^=\-_]{1,32}$/.test(x));
+  if (!syms.length) return;
+  try {
+    const res = await fetch(`api/quotes?symbols=${encodeURIComponent(syms.join(','))}`);
+    const data = await res.json();
+    results.forEach((r, i) => {
+      const q = data.quotes?.[r.symbol];
+      const small = list.querySelector(`button[data-i="${i}"] small`);
+      if (!small) return;
+      const extra = document.createElement('span');
+      if (q) {
+        const old = staleNote(q);
+        extra.innerHTML = ` · <b>${esc(formatPrice(q))}</b>${old ? ` · <span class="warn">${esc(old)}</span>` : ''}`;
+      } else {
+        extra.innerHTML = ' · <span class="warn">sin precio</span>';
+      }
+      small.append(extra);
+    });
+  } catch { /* opcional */ }
+}
+
 async function previewSymbol() {
   const s = form.symbol.value.trim();
   const out = $('#preview');
@@ -532,7 +567,8 @@ async function previewSymbol() {
     const q = data.quotes?.[s];
     if (!q) throw new Error(data.errors?.[s] || data.error || 'sin precio');
     quotes[s] = q;
-    out.textContent = `Precio actual: ${formatPrice(q)}`;
+    const old = staleNote(q);
+    out.textContent = `Precio actual: ${formatPrice(q)}${q.exchange ? ` en ${q.exchange}` : ''}${old ? ` — ojo: ${old}, prueba otra bolsa` : ''}`;
     if (!form.name.value) form.name.value = q.name;
   } catch (e) {
     out.textContent = `No encuentro precio para "${s}" (${e.message}). Revisa el símbolo o usa "valor manual".`;
