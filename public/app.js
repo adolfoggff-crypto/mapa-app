@@ -47,9 +47,11 @@ function save(key, value) {
 // ---------- estado ----------
 let positions = load(KEY_POS, []);
 let history = load(KEY_HIST, []);
-let prefs = load(KEY_PREFS, { privacy: false, range: 0 });
+let prefs = load(KEY_PREFS, { privacy: false, range: 'hoy' });
+if (!prefs.hoySeen) { prefs.range = 'hoy'; prefs.hoySeen = true; save(KEY_PREFS, prefs); }
 let quotes = {}; // símbolo -> cotización
 let quoteErrors = {};
+let intraday = null; // { series: { símbolo: { t: [ms], p: [EUR] } }, errors }
 let lastUpdate = null;
 let loading = false;
 
@@ -97,14 +99,30 @@ function totals() {
 }
 
 // ---------- precios ----------
+const liveSymbols = () => [...new Set(positions.filter((p) => p.mode === 'live' && p.symbol).map((p) => p.symbol))];
+
+async function loadIntraday() {
+  const symbols = liveSymbols();
+  if (!symbols.length) { intraday = { series: {}, errors: {} }; return; }
+  try {
+    const res = await fetch(`api/intraday?symbols=${encodeURIComponent(symbols.join(','))}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+    intraday = data;
+  } catch (e) {
+    console.error(e);
+  }
+}
+
 async function refresh() {
-  const symbols = [...new Set(positions.filter((p) => p.mode === 'live' && p.symbol).map((p) => p.symbol))];
+  const symbols = liveSymbols();
   if (!symbols.length) { render(); return; }
   if (loading) return;
   loading = true;
   $('#btn-refresh').classList.add('spin');
   setStatus('Actualizando…');
   try {
+    const day = prefs.range === 'hoy' ? loadIntraday() : null;
     const res = await fetch(`api/quotes?symbols=${encodeURIComponent(symbols.join(','))}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
@@ -115,6 +133,7 @@ async function refresh() {
     const failed = Object.keys(quoteErrors).length;
     setStatus(failed ? `${failed} sin precio` : `Actualizado ${lastUpdate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`, failed > 0);
     recordHistory();
+    await day;
   } catch (e) {
     setStatus('Sin conexión con precios', true);
     console.error(e);
@@ -250,26 +269,93 @@ function formatPrice(q) {
 }
 
 // ---------- gráfico de evolución ----------
+// Valor de la cartera durante el día, a partir de los precios cada 5 minutos.
+function intradaySeries() {
+  if (!intraday) return { loading: true };
+  const t0 = new Date().setHours(0, 0, 0, 0);
+  const now = Date.now();
+  let manual = 0;
+  const live = [];
+  for (const p of positions) {
+    if (p.mode === 'manual') { manual += Number(p.value) || 0; continue; }
+    const s = intraday.series[p.symbol];
+    const q = quotes[p.symbol];
+    if (!s && !q) return { missing: true };
+    live.push({ qty: Number(p.quantity) || 0, s: s || { t: [], p: [] }, q, i: 0, cur: undefined });
+  }
+  // Precio de partida de cada valor: el último antes de hoy (≈ cierre de ayer)
+  for (const l of live) {
+    if (!l.s.t.length) { l.cur = l.q?.priceEUR; continue; } // fondos: un precio al día
+    while (l.i < l.s.t.length && l.s.t[l.i] < t0) l.cur = l.s.p[l.i++];
+    if (l.cur === undefined) l.cur = l.q?.prevCloseEUR ?? l.s.p[0];
+  }
+  const sum = () => live.reduce((acc, l) => acc + l.qty * (l.cur ?? 0), manual);
+  const tt = totals();
+  // Referencia = cierre anterior, el mismo que usa "Hoy" arriba (así cuadran)
+  const ref = !tt.missing ? tt.prev : sum();
+
+  const times = new Set();
+  for (const l of live) for (const t of l.s.t) if (t >= t0 && t <= now) times.add(t);
+  const grid = [...times].sort((a, b) => a - b);
+  const data = [];
+  for (const t of grid) {
+    for (const l of live) while (l.i < l.s.t.length && l.s.t[l.i] <= t) l.cur = l.s.p[l.i++];
+    data.push({ d: new Date(t), v: sum() });
+  }
+  if (!tt.missing && positions.length && data.length && now - data.at(-1).d.getTime() > 30_000) {
+    data.push({ d: new Date(now), v: tt.value }); // el precio más reciente
+  }
+  return { data, ref };
+}
+
 function renderHistory() {
   const root = $('#history');
+  for (const b of document.querySelectorAll('[data-range]')) b.setAttribute('aria-pressed', String(b.dataset.range === String(prefs.range)));
+
+  if (prefs.range === 'hoy') {
+    if (!positions.length) { root.innerHTML = '<div class="empty">Añade posiciones para ver cómo se mueve tu cartera durante el día.</div>'; return; }
+    const r = intradaySeries();
+    if (r.loading || r.missing) { root.innerHTML = '<div class="empty">Cargando precios de hoy…</div>'; return; }
+    if (r.data.length < 2) {
+      root.innerHTML = '<div class="empty">Hoy todavía no ha abierto ningún mercado de tus valores. El gráfico empezará a moverse cuando abran.</div>';
+      return;
+    }
+    const tfmt = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' });
+    drawChart(root, r.data, {
+      ref: r.ref,
+      refLabel: 'ayer',
+      axisFmt: (d) => tfmt.format(d),
+      tipDate: (d) => `Hoy, ${tfmt.format(d)}`,
+      tipDiff: (p) => `${signedEur(p.v - r.ref)} (${pctFmt.format(r.ref ? p.v / r.ref - 1 : 0)}) vs ayer`,
+    });
+    return;
+  }
+
   let data = history.map((h) => ({ d: new Date(h.d + 'T12:00:00'), v: h.v }));
   if (prefs.range) {
     const from = Date.now() - prefs.range * 86400000;
     data = data.filter((p) => p.d.getTime() >= from);
   }
-  for (const b of document.querySelectorAll('[data-range]')) b.setAttribute('aria-pressed', String(Number(b.dataset.range) === prefs.range));
-
   if (data.length < 2) {
     root.innerHTML = `<div class="empty">${history.length < 2
-      ? 'La evolución se irá dibujando sola: cada día que abras la app se guarda una foto del total.'
+      ? 'La evolución se irá dibujando sola: cada día que abras la app se guarda una foto del total. Mientras tanto, mira "Hoy".'
       : 'Aún no hay datos suficientes en este rango.'}</div>`;
     return;
   }
+  const dfmt = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' });
+  drawChart(root, data, {
+    axisFmt: (d) => dfmt.format(d),
+    tipDate: (d) => d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }),
+    tipDiff: (p, prev) => (prev ? `${signedEur(p.v - prev.v)} vs anterior` : ''),
+  });
+}
 
+function drawChart(root, data, opts) {
   const W = root.clientWidth || 600, H = root.clientHeight || 200;
-  const m = { t: 10, r: 8, b: 22, l: 52 };
+  const m = { t: 10, r: 8, b: 22, l: 62 };
   const xs = data.map((p) => p.d.getTime());
   const vs = data.map((p) => p.v);
+  if (opts.ref != null) vs.push(opts.ref);
   let lo = Math.min(...vs), hi = Math.max(...vs);
   const pad = (hi - lo) * 0.1 || hi * 0.02 || 1;
   lo -= pad; hi += pad;
@@ -279,19 +365,29 @@ function renderHistory() {
 
   const ticks = 4;
   const gy = Array.from({ length: ticks }, (_, i) => lo + ((hi - lo) * i) / (ticks - 1));
-  const path = data.map((p, i) => `${i ? 'L' : 'M'}${X(p.d.getTime()).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
+  const span = hi - lo;
+  const axisMoney = span < 4000
+    ? new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: span < 40 ? 2 : 0, minimumFractionDigits: span < 40 ? 2 : 0 })
+    : eurShort;
+  const path = data.map((p, i) => `${i ? 'L' : 'M'}${X(xs[i]).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
   const area = `${path}L${X(x1).toFixed(1)},${H - m.b}L${X(x0).toFixed(1)},${H - m.b}Z`;
-  const dfmt = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' });
+  const refLine = opts.ref != null
+    ? `<line class="refline" x1="${m.l}" x2="${W - m.r}" y1="${Y(opts.ref)}" y2="${Y(opts.ref)}"/>
+       <text class="reflabel" x="${W - m.r}" y="${Y(opts.ref) - 5}" text-anchor="end">${esc(opts.refLabel)}</text>`
+    : '';
+  const last = data.at(-1);
 
   root.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución del valor total">
       <g class="axis">
-        ${gy.map((v) => `<line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="money" x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${esc(eurShort.format(v))}</text>`).join('')}
-        <text x="${m.l}" y="${H - 4}">${esc(dfmt.format(data[0].d))}</text>
-        <text x="${W - m.r}" y="${H - 4}" text-anchor="end">${esc(dfmt.format(data.at(-1).d))}</text>
+        ${gy.map((v) => `<line class="gridline" x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="money" x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${esc(axisMoney.format(v))}</text>`).join('')}
+        <text x="${m.l}" y="${H - 4}">${esc(opts.axisFmt(data[0].d))}</text>
+        <text x="${W - m.r}" y="${H - 4}" text-anchor="end">${esc(opts.axisFmt(last.d))}</text>
       </g>
+      ${refLine}
       <path class="area" d="${area}"/>
       <path class="line" d="${path}"/>
+      ${opts.ref != null ? `<circle class="live-dot" cx="${X(x1)}" cy="${Y(last.v)}" r="4"/>` : ''}
       <line class="cross" y1="${m.t}" y2="${H - m.b}" visibility="hidden"/>
       <circle class="dot" r="4.5" visibility="hidden"/>
       <rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" class="hit"/>
@@ -311,9 +407,8 @@ function renderHistory() {
     const cx = X(xs[best]), cy = Y(p.v);
     cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
     dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.setAttribute('visibility', 'visible');
-    const prev = data[best - 1];
-    const diff = prev ? `<div class="muted">${esc(signedEur(p.v - prev.v))} vs anterior</div>` : '';
-    showTip(`<div class="muted">${esc(p.d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }))}</div><b class="money">${esc(eur.format(p.v))}</b>${diff}`, ev.clientX, ev.clientY);
+    const diff = opts.tipDiff(p, data[best - 1]);
+    showTip(`<div class="muted">${esc(opts.tipDate(p.d))}</div><b class="money">${esc(eur.format(p.v))}</b>${diff ? `<div class="muted money">${esc(diff)}</div>` : ''}`, ev.clientX, ev.clientY);
   };
   hit.addEventListener('pointermove', move);
   hit.addEventListener('pointerdown', move);
@@ -469,6 +564,7 @@ form.addEventListener('submit', (ev) => {
   else positions.push(p);
   save(KEY_POS, positions);
   dlg.close();
+  intraday = null;
   render();
   refresh();
 });
@@ -508,9 +604,10 @@ $('#btn-privacy').addEventListener('click', () => {
 
 for (const b of document.querySelectorAll('[data-range]')) {
   b.addEventListener('click', () => {
-    prefs.range = Number(b.dataset.range);
+    prefs.range = b.dataset.range === 'hoy' ? 'hoy' : Number(b.dataset.range);
     save(KEY_PREFS, prefs);
     renderHistory();
+    if (prefs.range === 'hoy') loadIntraday().then(renderHistory);
   });
 }
 
@@ -535,6 +632,7 @@ $('#file-import').addEventListener('change', async (ev) => {
     history = Array.isArray(data.history) ? data.history : [];
     save(KEY_POS, positions);
     save(KEY_HIST, history);
+    intraday = null;
     render();
     refresh();
   } catch (e) {

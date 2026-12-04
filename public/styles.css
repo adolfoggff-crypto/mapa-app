@@ -157,6 +157,11 @@ body.private .money { filter: blur(7px); user-select: none; }
 .area { fill: var(--series-1); opacity: 0.1; }
 .cross { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 3 3; }
 .dot { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; }
+.refline { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 2 4; opacity: 0.8; }
+.reflabel { fill: var(--text-secondary); font-size: 11px; }
+.live-dot { fill: var(--series-1); animation: pulse 2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
 
 /* Distribución */
 .stack { display: flex; height: 18px; gap: 2px; margin-bottom: 12px; }

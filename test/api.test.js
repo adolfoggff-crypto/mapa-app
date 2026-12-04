@@ -23,6 +23,11 @@ before(async () => {
       return Response.json({ quotes: [{ symbol: '0P0000YXJO.F', longname: 'Vanguard Global Stock Index', quoteType: 'MUTUALFUND', exchDisp: 'Frankfurt' }] });
     }
     const sym = decodeURIComponent(u.pathname.split('/').pop());
+    if (u.searchParams.get('interval') === '5m' && FAKE[sym]) {
+      const r = structuredClone(FAKE[sym]);
+      r.chart.result[0].timestamp = [1000, 1300, 1600, 1900].slice(0, r.chart.result[0].indicators.quote[0].close.length);
+      return Response.json(r);
+    }
     if (FAKE[sym]) return Response.json(FAKE[sym]);
     return Response.json({ chart: { result: null, error: { description: 'No data found' } } }, { status: 404 });
   });
@@ -40,6 +45,16 @@ test('convierte cotizaciones a EUR y separa errores', async () => {
   assert.equal(quotes['VUSA.L'].currency, 'GBP');
   assert.equal(quotes['VUSA.L'].priceEUR, 90 * 1.2);
   assert.equal(quotes['0P0000YXJO.F'].priceEUR, 50);
+  assert.ok(errors.NOPE);
+});
+
+test('serie intradía en EUR, sin huecos', async () => {
+  const r = await fetch(`${base}/api/intraday?symbols=AAPL,VUSA.L,NOPE`);
+  const { series, errors } = await r.json();
+  assert.equal(r.status, 200);
+  assert.deepEqual(series.AAPL.t, [1000000, 1300000, 1900000]);
+  assert.deepEqual(series.AAPL.p, [171, 175.5, 180]);
+  assert.deepEqual(series['VUSA.L'].p, [105.6, 108]);
   assert.ok(errors.NOPE);
 });
 

@@ -5,7 +5,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { handleQuotes, handleSearch } from './lib/handlers.js';
+import { handleIntraday, handleQuotes, handleSearch } from './lib/handlers.js';
 
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const PORT = Number(process.env.PORT) || 3000;
@@ -29,6 +29,10 @@ export const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/api/quotes') {
       const { status, body } = await handleQuotes(url.searchParams);
+      return send(res, status, body);
+    }
+    if (url.pathname === '/api/intraday') {
+      const { status, body } = await handleIntraday(url.searchParams);
       return send(res, status, body);
     }
     if (url.pathname === '/api/search') {
