@@ -1,7 +1,7 @@
 # Mi patrimonio
 
 Panel para ver **todo tu patrimonio de inversiones en un solo sitio**, sumado en euros y con
-precios en directo, aunque lo tengas repartido entre Revolut, MyInvestor, CaixaBank u otras apps.
+precios en directo, aunque lo tengas repartido entre Revolut, MyInvestor, CaixaBank, Trade Republic u otras apps.
 
 - Valor total, variación de hoy y rentabilidad sobre lo invertido.
 - Reparto por plataforma y por tipo de activo (acciones, ETFs, fondos, cripto, efectivo…).
@@ -13,7 +13,7 @@ precios en directo, aunque lo tengas repartido entre Revolut, MyInvestor, CaixaB
 
 ## Cómo meter cada app
 
-Revolut, MyInvestor y CaixaBank no ofrecen una API pública para particulares, así que la app
+Revolut, MyInvestor, CaixaBank y Trade Republic no ofrecen una API pública para particulares, así que la app
 no puede leer tus cuentas. Metes **una vez** qué tienes y cuánto, y los precios se actualizan solos.
 Solo tendrás que tocarlo cuando compres o vendas.
 
@@ -22,6 +22,7 @@ Solo tendrás que tocarlo cuando compres o vendas.
 | **Revolut** | Acciones por ticker (`AAPL`, `TSLA`), ETFs, cripto como `BTC-EUR` / `ETH-EUR`. Cuentas remuneradas → *saldo manual*. |
 | **MyInvestor** | Fondos indexados buscando su ISIN (p. ej. `IE00B03HD191`) y tus participaciones. |
 | **CaixaBank** | Cuentas y depósitos → *saldo manual*. Fondos/planes por ISIN, o *valor manual* si no aparecen. |
+| **Trade Republic** | Acciones y ETFs por ISIN (p. ej. `IE00B4L5Y983`), cripto como `BTC-EUR`. Efectivo remunerado → *saldo manual*. |
 
 ## Privacidad
 

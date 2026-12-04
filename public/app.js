@@ -7,7 +7,7 @@ const KEY_PREFS = 'patrimonio.prefs.v1';
 const REFRESH_MS = 60_000;
 
 const CATEGORIES = ['Acciones', 'ETFs', 'Fondos', 'Cripto', 'Efectivo', 'Otros'];
-const KNOWN_PLATFORMS = ['Revolut', 'MyInvestor', 'CaixaBank'];
+const KNOWN_PLATFORMS = ['Revolut', 'MyInvestor', 'CaixaBank', 'Trade Republic'];
 const YAHOO_TYPE_TO_CATEGORY = {
   EQUITY: 'Acciones',
   ETF: 'ETFs',
@@ -195,6 +195,7 @@ function renderPositions() {
           <li><b>Revolut</b> — acciones por ticker (<i>AAPL</i>, <i>TSLA</i>), ETFs y cripto (<i>BTC-EUR</i>, <i>ETH-EUR</i>). Las "Cuentas remuneradas/Flexible" ponlas como saldo manual.</li>
           <li><b>MyInvestor</b> — busca tus fondos indexados por su <b>ISIN</b> (lo ves en la ficha del fondo, p. ej. <i>IE00B03HD191</i>) y pon tus participaciones.</li>
           <li><b>CaixaBank</b> — cuentas y depósitos como saldo manual; fondos o planes de pensiones por ISIN, o como valor manual si no aparecen.</li>
+          <li><b>Trade Republic</b> — acciones y ETFs por <b>ISIN</b> (sale en la ficha de cada valor, p. ej. <i>IE00B4L5Y983</i>), cripto como <i>BTC-EUR</i>. El efectivo remunerado, como saldo manual.</li>
         </ul>
       </div>`;
     return;
