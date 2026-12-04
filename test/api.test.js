@@ -13,12 +13,20 @@ const FAKE = {
   'VUSA.L': chart('VUSA.L', 'GBp', 9000, [8800, 9000]),
   'GBPEUR=X': chart('GBPEUR=X', 'EUR', 1.2, [1.2, 1.2]),
   '0P0000YXJO.F': chart('0P0000YXJO.F', 'EUR', 50, [49, 50]),
+  '93M1.DE': chart('93M1.DE', 'EUR', 34.7, [34.55, 34.7]),
 };
 
 let base;
 before(async () => {
   setFetch(async (url) => {
     const u = new URL(url);
+    if (u.pathname.includes('/search') && u.searchParams.get('q') === 'DE000A289V03') {
+      return Response.json({ quotes: [
+        { symbol: '93M1.F', longname: 'MPH Health Care AG', quoteType: 'EQUITY', exchDisp: 'Frankfurt' },
+        { symbol: 'DE000A289V03.SG', longname: 'MPH HealthCare AG konv.', quoteType: 'EQUITY', exchDisp: 'Stuttgart' },
+        { symbol: '0P0000YXJO.F', longname: 'Fondo sin XETRA', quoteType: 'MUTUALFUND', exchDisp: 'Frankfurt' },
+      ] });
+    }
     if (u.pathname.includes('/search')) {
       return Response.json({ quotes: [{ symbol: '0P0000YXJO.F', longname: 'Vanguard Global Stock Index', quoteType: 'MUTUALFUND', exchDisp: 'Frankfurt' }] });
     }
@@ -67,6 +75,13 @@ test('gráfica de un activo en su divisa (peniques -> libras)', async () => {
   assert.deepEqual(body.p, [88, 90]);
   assert.equal((await fetch(`${base}/api/chart?symbol=AAPL&range=99y`)).status, 400);
   assert.equal((await fetch(`${base}/api/chart?symbol=NOPE&range=1d`)).status, 502);
+});
+
+test('al buscar por ISIN añade la cotización de XETRA si existe', async () => {
+  const r = await fetch(`${base}/api/search?q=DE000A289V03`);
+  const { results } = await r.json();
+  assert.deepEqual(results.map((x) => x.symbol), ['93M1.DE', '93M1.F', 'DE000A289V03.SG', '0P0000YXJO.F']);
+  assert.equal(results[0].exchange, 'XETRA');
 });
 
 test('busca por ISIN', async () => {

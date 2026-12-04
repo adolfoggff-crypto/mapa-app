@@ -506,16 +506,19 @@ form.addEventListener('change', (ev) => {
 $('#search').addEventListener('input', (ev) => {
   clearTimeout(searchTimer);
   const q = ev.target.value.trim();
-  if (q.length < 2) { $('#results').innerHTML = ''; return; }
+  if (q.length < 2) { searchSeq++; $('#results').innerHTML = ''; return; }
   searchTimer = setTimeout(() => doSearch(q), 300);
 });
 
+let searchSeq = 0;
 async function doSearch(q) {
+  const seq = ++searchSeq;
   const list = $('#results');
   list.innerHTML = '<li><button type="button" disabled>Buscando…</button></li>';
   try {
     const res = await fetch(`api/search?q=${encodeURIComponent(q)}`);
     const data = await res.json();
+    if (seq !== searchSeq) return; // ya hay una búsqueda más nueva
     if (!res.ok) throw new Error(data.error);
     if (!data.results.length) {
       list.innerHTML = '<li><button type="button" disabled>Sin resultados. Prueba con el ISIN o el ticker, o añádelo como valor manual.</button></li>';
@@ -524,7 +527,7 @@ async function doSearch(q) {
     list.innerHTML = data.results
       .map((r, i) => `<li><button type="button" data-i="${i}"><span>${esc(r.name)}</span><small>${esc(r.symbol)} · ${esc(r.type || '')} · ${esc(r.exchange || '')}</small></button></li>`)
       .join('');
-    fillResultPrices(list, data.results);
+    fillResultPrices(list, data.results, seq);
     list.onclick = (ev) => {
       const b = ev.target.closest('button[data-i]');
       if (!b) return;
@@ -537,22 +540,25 @@ async function doSearch(q) {
       form.quantity.focus();
     };
   } catch {
+    if (seq !== searchSeq) return;
     list.innerHTML = '<li><button type="button" disabled>No se pudo buscar ahora mismo.</button></li>';
   }
 }
 
 // Muestra el precio de cada resultado para elegir bien la bolsa
-async function fillResultPrices(list, results) {
+async function fillResultPrices(list, results, seq) {
   const syms = results.map((r) => r.symbol).filter((x) => /^[A-Za-z0-9.^=\-_]{1,32}$/.test(x));
   if (!syms.length) return;
   try {
     const res = await fetch(`api/quotes?symbols=${encodeURIComponent(syms.join(','))}`);
     const data = await res.json();
+    if (seq !== searchSeq) return;
     results.forEach((r, i) => {
       const q = data.quotes?.[r.symbol];
       const small = list.querySelector(`button[data-i="${i}"] small`);
-      if (!small) return;
+      if (!small || small.querySelector('.price-extra')) return;
       const extra = document.createElement('span');
+      extra.className = 'price-extra';
       if (q) {
         const old = staleNote(q);
         extra.innerHTML = ` · <b>${esc(formatPrice(q))}</b>${old ? ` · <span class="warn">${esc(old)}</span>` : ''}`;
