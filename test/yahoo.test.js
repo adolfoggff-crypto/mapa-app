@@ -11,7 +11,7 @@ const chart = (symbol, currency, price, closes) => ({
   chart: { result: [{ meta: { symbol, currency, regularMarketPrice: price }, indicators: { quote: [{ close: closes }] } }] },
 });
 
-function yahooMock({ batch = true, rateLimitAll = () => false } = {}) {
+function yahooMock({ batch = true, rateLimitAll = () => false, crumb429 = false } = {}) {
   const calls = [];
   const fn = async (url, opts = {}) => {
     const u = new URL(url);
@@ -22,6 +22,7 @@ function yahooMock({ batch = true, rateLimitAll = () => false } = {}) {
     }
     if (u.pathname === '/v1/test/getcrumb') {
       assert.equal(opts.headers.Cookie, 'A3=xyz');
+      if (crumb429) return new Response('Too Many Requests', { status: 429 });
       return batch ? new Response('abc123') : new Response('', { status: 401 });
     }
     if (u.pathname === '/v7/finance/quote') {
@@ -90,4 +91,17 @@ test('con 429 y sin precio guardado, da un error claro', async () => {
   setFetch(m.fn);
   const { errors } = await quotesEUR(['NVDA']);
   assert.match(errors.NVDA, /limitando/);
+});
+
+test('si el lote da 429 (crumb), las peticiones normales siguen funcionando', async () => {
+  const m = yahooMock({ crumb429: true });
+  setFetch(m.fn);
+  const { quotes, errors } = await quotesEUR(['NVDA']);
+  assert.deepEqual(errors, {});
+  assert.equal(quotes.NVDA.priceEUR, 90);
+  // y no vuelve a pedir crumb en cada actualización
+  _ageCache(10 * 60_000);
+  const n = m.calls.filter((c) => c === '/v1/test/getcrumb').length;
+  await quotesEUR(['NVDA']);
+  assert.equal(m.calls.filter((c) => c === '/v1/test/getcrumb').length, n);
 });
