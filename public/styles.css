@@ -112,6 +112,7 @@ button, input, select { font: inherit; color: inherit; }
   padding: 6px; box-shadow: 0 8px 28px rgb(0 0 0 / 0.15);
   display: grid;
 }
+.menu-list .as-button { text-decoration: none; color: inherit; display: block; }
 .menu-list button, .menu-list .as-button {
   text-align: left; background: none; border: 0; padding: 9px 10px; border-radius: 8px; cursor: pointer;
 }
