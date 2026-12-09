@@ -5,6 +5,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runDiag } from './lib/diag.js';
 import { handleChart, handleIntraday, handleQuotes, handleSearch } from './lib/handlers.js';
 
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
@@ -34,6 +35,11 @@ export const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/intraday') {
       const { status, body } = await handleIntraday(url.searchParams);
       return send(res, status, body);
+    }
+    if (url.pathname === '/api/diag') {
+      const body = await runDiag();
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify(body, null, 2));
     }
     if (url.pathname === '/api/chart') {
       const { status, body } = await handleChart(url.searchParams);
