@@ -4,6 +4,7 @@
 const KEY_POS = 'patrimonio.positions.v1';
 const KEY_HIST = 'patrimonio.history.v1';
 const KEY_PREFS = 'patrimonio.prefs.v1';
+const KEY_QUOTES = 'patrimonio.quotes.v1'; // últimos precios buenos, por si Yahoo falla
 const REFRESH_MS = 60_000;
 
 const CATEGORIES = ['Acciones', 'ETFs', 'Fondos', 'Cripto', 'Efectivo', 'Otros'];
@@ -49,8 +50,10 @@ let positions = load(KEY_POS, []);
 let history = load(KEY_HIST, []);
 let prefs = load(KEY_PREFS, { privacy: false, range: 'hoy' });
 if (!prefs.hoySeen) { prefs.range = 'hoy'; prefs.hoySeen = true; save(KEY_PREFS, prefs); }
-let quotes = {}; // símbolo -> cotización
+// símbolo -> cotización. Arranca con los últimos precios guardados (marcados como antiguos).
+let quotes = Object.fromEntries(Object.entries(load(KEY_QUOTES, {})).map(([k, q]) => [k, { ...q, outdated: true }]));
 let quoteErrors = {};
+let intradayFailed = false;
 let intraday = null; // { series: { símbolo: { t: [ms], p: [EUR] } }, errors }
 let lastUpdate = null;
 let loading = false;
@@ -109,7 +112,9 @@ async function loadIntraday() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
     intraday = data;
+    intradayFailed = false;
   } catch (e) {
+    intradayFailed = true;
     console.error(e);
   }
 }
@@ -126,16 +131,31 @@ async function refresh() {
     const res = await fetch(`api/quotes?symbols=${encodeURIComponent(symbols.join(','))}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
-    quotes = { ...quotes, ...data.quotes };
+    const now = Date.now();
+    for (const [sym, q] of Object.entries(data.quotes || {})) {
+      // `stale` = el servidor no pudo actualizarlo y devuelve el último bueno
+      quotes[sym] = q.stale
+        ? { ...q, outdated: true, fetchedAt: quotes[sym]?.fetchedAt ?? null }
+        : { ...q, outdated: false, fetchedAt: now };
+    }
     quoteErrors = data.errors || {};
-    for (const s of Object.keys(quoteErrors)) delete quotes[s];
+    for (const [sym, err] of Object.entries(quoteErrors)) {
+      if (err === 'símbolo no encontrado' || !quotes[sym]) delete quotes[sym];
+      else quotes[sym] = { ...quotes[sym], outdated: true }; // seguimos con el último precio
+    }
+    saveQuotes();
     lastUpdate = new Date();
-    const failed = Object.keys(quoteErrors).length;
-    setStatus(failed ? `${failed} sin precio` : `Actualizado ${lastUpdate.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`, failed > 0);
+    const hm = (d) => new Date(d).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    const missing = symbols.filter((x) => !quotes[x]).length;
+    const old = symbols.filter((x) => quotes[x]?.outdated).length;
+    if (missing) setStatus(`${missing} sin precio`, true);
+    else if (old) setStatus(`${old} sin actualizar`, true);
+    else setStatus(`Actualizado ${hm(lastUpdate)}`);
     recordHistory();
     await day;
   } catch (e) {
-    setStatus('Sin conexión con precios', true);
+    for (const q of Object.values(quotes)) q.outdated = true;
+    setStatus(Object.keys(quotes).length ? 'Sin conexión: últimos precios' : 'Sin conexión con precios', true);
     console.error(e);
   } finally {
     loading = false;
@@ -144,9 +164,19 @@ async function refresh() {
   }
 }
 
+function saveQuotes() {
+  const keep = {};
+  for (const sym of liveSymbols()) {
+    const q = quotes[sym];
+    if (q) { const { outdated, stale, ...rest } = q; keep[sym] = rest; }
+  }
+  save(KEY_QUOTES, keep);
+}
+
 function recordHistory() {
   const t = totals();
   if (t.missing || !positions.length) return; // no guardar fotos incompletas
+  if (liveSymbols().some((x) => quotes[x]?.outdated)) return; // ni con precios antiguos
   const d = today();
   const last = history.at(-1);
   if (last && last.d === d) last.v = t.value;
@@ -246,7 +276,11 @@ function positionRow(p) {
     sub = `${esc(p.symbol)} · <span class="warn">${esc(e.error ? 'sin precio: ' + e.error : 'cargando…')}</span>`;
   } else {
     const old = staleNote(e.q);
-    sub = `${esc(num.format(p.quantity))} × <span class="money">${esc(formatPrice(e.q))}</span> · ${esc(p.symbol)}${e.q.exchange ? ` (${esc(e.q.exchange)})` : ''}${old ? ` · <span class="warn">${esc(old)}</span>` : ''}`;
+    const notUpdated = e.q.outdated
+      ? `sin actualizar${e.q.fetchedAt ? ' desde ' + new Date(e.q.fetchedAt).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}`
+      : '';
+    const warns = [old, notUpdated].filter(Boolean).map((w) => `<span class="warn">${esc(w)}</span>`).join(' · ');
+    sub = `${esc(num.format(p.quantity))} × <span class="money">${esc(formatPrice(e.q))}</span> · ${esc(p.symbol)}${e.q.exchange ? ` (${esc(e.q.exchange)})` : ''}${warns ? ` · ${warns}` : ''}`;
     const dp = e.q.prevCloseEUR ? e.q.priceEUR / e.q.prevCloseEUR - 1 : 0;
     chg = `<span class="${dp > 0 ? 'up' : dp < 0 ? 'down' : 'muted'}">${esc(pctFmt.format(dp))} hoy</span>`;
   }
@@ -327,7 +361,13 @@ function renderHistory() {
     if (!positions.length) { root.innerHTML = '<div class="empty">Añade posiciones para ver cómo se mueve tu cartera durante el día.</div>'; return; }
     if (!liveSymbols().length) { root.innerHTML = '<div class="empty">Todas tus posiciones son saldos manuales, así que no se mueven durante el día. Añade acciones, ETFs, fondos o cripto para verlo en directo.</div>'; return; }
     const r = intradaySeries();
-    if (r.loading || r.missing) { root.innerHTML = '<div class="empty">Cargando precios de hoy…</div>'; return; }
+    if (r.loading || r.missing) {
+      const why = intradayFailed || Object.keys(quoteErrors).length
+        ? 'Ahora mismo no llegan los precios de hoy de algún valor (Yahoo está limitando las peticiones). Se reintentará solo cada minuto.'
+        : 'Cargando precios de hoy…';
+      root.innerHTML = `<div class="empty">${why}</div>`;
+      return;
+    }
     if (r.data.length < 2) {
       root.innerHTML = '<div class="empty">Hoy todavía no ha abierto ningún mercado de tus valores. El gráfico empezará a moverse cuando abran.</div>';
       return;
@@ -850,6 +890,7 @@ $('#btn-reset').addEventListener('click', () => {
   quotes = {};
   save(KEY_POS, positions);
   save(KEY_HIST, history);
+  save(KEY_QUOTES, {});
   $('.menu').open = false;
   render();
 });
