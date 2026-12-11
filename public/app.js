@@ -611,7 +611,7 @@ function setMode(mode) {
   form.mode.value = mode;
   for (const el of form.querySelectorAll('[data-show]')) el.hidden = el.dataset.show !== mode;
   form.symbol.required = mode === 'live';
-  form.quantity.required = mode === 'live';
+  updateQuantityRequired();
   form.value.required = mode === 'manual';
   if (mode === 'manual' && !editingId && form.category.value === 'Acciones') form.category.value = 'Efectivo';
   updatePlanFields();
@@ -684,7 +684,26 @@ function planFrom(oldPlan, edited) {
   };
 }
 
+// Participaciones: obligatorias salvo que se ponga el valor en € o haya aportación mensual
+function updateQuantityRequired() {
+  const live = form.mode.value === 'live';
+  form.quantity.required = live && !form.planOn.checked && !(Number(form.liveValue.value) > 0);
+  form.quantity.placeholder = live && form.planOn.checked ? '0 si aún no tienes' : '';
+}
+form.liveValue.addEventListener('input', () => {
+  if (form.liveValue.value !== '') form.quantity.value = '';
+  updateQuantityRequired();
+  const q = quotes[form.symbol.value.trim().toUpperCase()];
+  const v = Number(form.liveValue.value);
+  if (q?.priceEUR && v > 0) $('#preview').textContent = `≈ ${num.format(v / q.priceEUR)} participaciones a ${formatPrice(q)}`;
+});
+form.quantity.addEventListener('input', () => {
+  if (form.quantity.value !== '') form.liveValue.value = '';
+  updateQuantityRequired();
+});
+
 function updatePlanFields() {
+  updateQuantityRequired();
   const on = form.planOn.checked;
   $('#plan-fields').hidden = !on;
   form.planAmount.required = on;
@@ -792,9 +811,27 @@ async function previewSymbol() {
 }
 form.symbol.addEventListener('change', previewSymbol);
 
-form.addEventListener('submit', (ev) => {
+form.addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const mode = form.mode.value;
+  // Valor en € -> participaciones, con el precio actual
+  let qtyFromValue = null;
+  if (mode === 'live' && form.quantity.value === '' && Number(form.liveValue.value) > 0) {
+    const sym = form.symbol.value.trim().toUpperCase();
+    if (!quotes[sym] || quotes[sym].outdated) {
+      try {
+        const res = await fetch(`api/quotes?symbols=${encodeURIComponent(sym)}`);
+        const data = await res.json();
+        if (data.quotes?.[sym]) quotes[sym] = { ...data.quotes[sym], fetchedAt: Date.now() };
+      } catch { /* abajo se avisa */ }
+    }
+    const price = quotes[sym]?.priceEUR;
+    if (!price) {
+      $('#preview').textContent = 'No tengo el precio ahora mismo para convertir € en participaciones. Prueba en un momento o pon las participaciones.';
+      return;
+    }
+    qtyFromValue = Number(form.liveValue.value) / price;
+  }
   const p = {
     id: editingId || uid(),
     platform: form.platform.value.trim(),
@@ -808,7 +845,7 @@ form.addEventListener('submit', (ev) => {
   if (editedPlan && editedPlan.amount > 0) p.plan = planFrom(oldPlan, editedPlan);
   if (mode === 'live') {
     p.symbol = form.symbol.value.trim().toUpperCase();
-    p.quantity = Number(form.quantity.value);
+    p.quantity = qtyFromValue ?? (Number(form.quantity.value) || 0);
     if (!p.name) p.name = quotes[p.symbol]?.name || p.symbol;
   } else {
     p.value = Number(form.value.value);
