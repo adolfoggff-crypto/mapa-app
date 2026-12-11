@@ -268,3 +268,18 @@ fieldset.seg label:has(input:checked) { background: var(--surface-1); box-shadow
 .d-stats dt { font-size: 12px; color: var(--text-secondary); }
 .d-stats dd { margin: 0; font-weight: 600; }
 .d-stats .warn { color: var(--bad); }
+
+/* Aportaciones mensuales */
+fieldset.plan { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 0; display: grid; gap: 10px; }
+#plan-fields { display: grid; gap: 10px; }
+#plan-fields[hidden] { display: none; }
+#form label.check { display: flex; align-items: center; gap: 8px; color: var(--text-primary); font-size: 14px; cursor: pointer; }
+#form label.check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+#form input:disabled { opacity: 0.45; }
+.plans-total { font-weight: 600; }
+.plan-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 6px; border-bottom: 1px solid var(--border); cursor: pointer; border-radius: 8px; }
+.plan-row:hover { background: var(--surface-2); }
+.plan-row:last-child { border-bottom: 0; }
+.plan-row .name { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-row .amt { text-align: right; font-weight: 600; }
+.plan-row .sub { grid-column: 1 / -1; font-size: 13px; color: var(--text-secondary); }

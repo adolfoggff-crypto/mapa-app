@@ -8,6 +8,7 @@ precios en directo, aunque lo tengas repartido entre Revolut, MyInvestor, CaixaB
 - Gráfica **Hoy** en tiempo real: el valor de tu cartera a lo largo del día (precios cada 5 min, se actualiza cada minuto) comparado con el cierre de ayer.
 - Evolución del total en el tiempo (1M, 3M, 1A, Todo): se guarda una foto diaria al abrir la app.
 - Toca cualquier activo para ver su **ficha con gráfica en directo** (Hoy, 5D, 1M, 6M, 1A, 5A) y los números de tu posición.
+- **Aportaciones mensuales**: en cada posición puedes poner cuánto aportas al mes, qué día, desde cuándo y hasta cuándo (o sin fecha de fin). La app suma cada aportación sola ese día: en acciones, ETFs y fondos compra las participaciones al precio de ese día; en saldos manuales aumenta el saldo.
 - Precios actualizados cada minuto y convertidos a EUR (USD, GBP… se convierten solos).
 - Busca activos por nombre, ticker o **ISIN** (ideal para los fondos de MyInvestor).
 - Saldos manuales para cuentas, depósitos o cualquier cosa que no cotice.

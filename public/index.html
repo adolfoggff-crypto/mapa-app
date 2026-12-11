@@ -97,6 +97,14 @@
       </div>
       <div id="positions"></div>
     </section>
+
+    <section class="card" id="plans-card" hidden>
+      <div class="card-head">
+        <h2>Aportaciones mensuales</h2>
+        <span id="plans-total" class="plans-total money"></span>
+      </div>
+      <div id="plans"></div>
+    </section>
   </main>
 
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
@@ -150,6 +158,30 @@
       <label>Total invertido (€) <span class="opt">opcional, para calcular rentabilidad</span>
         <input name="invested" type="number" step="any" min="0" inputmode="decimal" />
       </label>
+
+      <fieldset class="plan">
+        <label class="check"><input type="checkbox" name="planOn" /> Aportación mensual</label>
+        <div id="plan-fields" hidden>
+          <div class="row">
+            <label>Cantidad al mes (€)
+              <input name="planAmount" type="number" step="any" min="0" inputmode="decimal" placeholder="100" />
+            </label>
+            <label>Día del mes
+              <input name="planDay" type="number" min="1" max="31" step="1" inputmode="numeric" />
+            </label>
+          </div>
+          <div class="row">
+            <label>Empieza
+              <input name="planStart" type="date" />
+            </label>
+            <label>Termina
+              <input name="planEnd" type="date" />
+            </label>
+          </div>
+          <label class="check"><input type="checkbox" name="planNoEnd" checked /> Sin fecha de fin</label>
+          <p id="plan-hint" class="hint"></p>
+        </div>
+      </fieldset>
 
       <div class="dlg-actions">
         <button type="button" id="btn-delete" class="danger" hidden>Eliminar</button>

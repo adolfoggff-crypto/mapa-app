@@ -1,6 +1,8 @@
 // Mi patrimonio — todo tu dinero invertido en un solo sitio, en EUR y en directo.
 // Las posiciones se guardan SOLO en este navegador (localStorage). Exporta una copia de vez en cuando.
 
+import { nextOccurrence, occurrences } from './plans.js';
+
 const KEY_POS = 'patrimonio.positions.v1';
 const KEY_HIST = 'patrimonio.history.v1';
 const KEY_PREFS = 'patrimonio.prefs.v1';
@@ -121,7 +123,7 @@ async function loadIntraday() {
 
 async function refresh() {
   const symbols = liveSymbols();
-  if (!symbols.length) { render(); return; }
+  if (!symbols.length) { render(); applyPlans(); return; }
   if (loading) return;
   loading = true;
   $('#btn-refresh').classList.add('spin');
@@ -151,6 +153,7 @@ async function refresh() {
     if (missing) setStatus(`${missing} sin precio`, true);
     else if (old) setStatus(`${old} sin actualizar`, true);
     else setStatus(`Actualizado ${hm(lastUpdate)}`);
+    await applyPlans();
     recordHistory();
     await day;
   } catch (e) {
@@ -162,6 +165,100 @@ async function refresh() {
     $('#btn-refresh').classList.remove('spin');
     render();
   }
+}
+
+// ---------- aportaciones mensuales ----------
+const dmyFmt = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtDay = (d) => dmyFmt.format(new Date(d + 'T12:00:00'));
+const hasPlan = (p) => p.plan && Number(p.plan.amount) > 0;
+let plansRunning = false;
+
+/** Precio en EUR de un activo en una fecha pasada (cierre de ese día o el anterior). */
+async function priceOn(p, d) {
+  const q = quotes[p.symbol];
+  if (!q || q.outdated) return null;
+  if (d >= today()) return q.priceEUR;
+  const days = (Date.now() - new Date(d + 'T12:00:00').getTime()) / 86400000;
+  if (days < 3) return q.priceEUR; // muy reciente: vale el precio actual
+  const range = days < 360 ? '1y' : '5y';
+  try {
+    const res = await fetch(`api/chart?symbol=${encodeURIComponent(p.symbol)}&range=${range}`);
+    const c = await res.json();
+    if (!res.ok || !c.t?.length) return null;
+    const limit = new Date(d + 'T23:59:59').getTime();
+    let price = null;
+    for (let i = 0; i < c.t.length && c.t[i] <= limit; i++) price = c.p[i];
+    if (price == null) price = c.p[0];
+    const fx = q.price ? q.priceEUR / q.price : 1; // misma conversión que el precio actual
+    return price * fx;
+  } catch {
+    return null;
+  }
+}
+
+/** Suma las aportaciones que tocan desde la última vez. */
+async function applyPlans() {
+  if (plansRunning) return;
+  plansRunning = true;
+  let changed = false;
+  try {
+    for (const p of positions) {
+      if (!hasPlan(p)) continue;
+      const plan = p.plan;
+      for (const d of occurrences(plan, plan.appliedUntil || today(), today())) {
+        const amount = Number(plan.amount);
+        const entry = { d, amount };
+        if (p.mode === 'manual') {
+          p.value = (Number(p.value) || 0) + amount;
+        } else {
+          const price = await priceOn(p, d);
+          if (!price) break; // sin precio: se reintenta en la próxima actualización
+          const qty = amount / price;
+          p.quantity = (Number(p.quantity) || 0) + qty;
+          Object.assign(entry, { qty, price });
+        }
+        if (p.invested != null && p.invested !== '') p.invested = Number(p.invested) + amount;
+        plan.appliedUntil = d;
+        plan.log = [...(plan.log || []), entry].slice(-240);
+        changed = true;
+      }
+    }
+  } finally {
+    plansRunning = false;
+  }
+  if (changed) {
+    save(KEY_POS, positions);
+    render();
+  }
+}
+
+function planSummary(p) {
+  const plan = p.plan;
+  const next = nextOccurrence(plan, plan.appliedUntil || today());
+  const parts = [`día ${plan.day}`];
+  parts.push(next ? `próxima: ${fmtDay(next)}` : 'terminada');
+  parts.push(plan.end ? `hasta ${fmtDay(plan.end)}` : 'sin fecha de fin');
+  return { next, text: parts.join(' · ') };
+}
+
+function renderPlans() {
+  const list = positions.filter(hasPlan);
+  $('#plans-card').hidden = !list.length;
+  if (!list.length) return;
+  const active = list.filter((p) => planSummary(p).next);
+  const total = active.reduce((acc, p) => acc + Number(p.plan.amount), 0);
+  $('#plans-total').textContent = `${eur.format(total)} / mes`;
+  list.sort((a, b) => (planSummary(a).next || '9999').localeCompare(planSummary(b).next || '9999'));
+  $('#plans').innerHTML = list.map((p) => {
+    const sum = planSummary(p);
+    const done = (p.plan.log || []).reduce((acc, e) => acc + e.amount, 0);
+    return `
+      <div class="plan-row" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Editar aportación de ${esc(p.name)}">
+        <div class="name">${esc(p.name || p.symbol)} <span class="muted">· ${esc(p.platform)}</span></div>
+        <div class="amt money">${esc(eur.format(Number(p.plan.amount)))}</div>
+        <div class="sub">${esc(sum.text)}${done ? ` · <span class="money">${esc(eur.format(done))}</span> aportados desde la app` : ''}</div>
+      </div>`;
+  }).join('');
 }
 
 function saveQuotes() {
@@ -205,6 +302,7 @@ function render() {
   renderBreakdown($('#by-platform'), t.byPlatform, t.value, platformColor);
   renderBreakdown($('#by-category'), t.byCategory, t.value, categoryColor);
   renderPositions();
+  renderPlans();
   renderHistory();
 }
 
@@ -288,6 +386,9 @@ function positionRow(p) {
   if (inv > 0 && e.ok) {
     const pl = e.value - inv;
     chg += `${chg ? ' · ' : ''}<span class="${pl >= 0 ? 'up' : 'down'}">${esc(pctFmt.format(pl / inv))} total</span>`;
+  }
+  if (hasPlan(p) && planSummary(p).next) {
+    chg += `${chg ? ' · ' : ''}<span class="muted">+<span class="money">${esc(eur.format(Number(p.plan.amount)))}</span>/mes</span>`;
   }
   return `
     <div class="pos" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Editar ${esc(p.name || p.symbol)}">
@@ -513,6 +614,7 @@ function setMode(mode) {
   form.quantity.required = mode === 'live';
   form.value.required = mode === 'manual';
   if (mode === 'manual' && !editingId && form.category.value === 'Acciones') form.category.value = 'Efectivo';
+  updatePlanFields();
 }
 
 function openDialog(p = null) {
@@ -531,9 +633,11 @@ function openDialog(p = null) {
     form.name.value = p.name || '';
     form.category.value = p.category;
     form.invested.value = p.invested ?? '';
+    fillPlanFields(p.plan);
   } else {
     form.category.value = 'Acciones';
   }
+  if (!p) fillPlanFields(null);
   setMode(p?.mode || 'live');
   dlg.showModal();
   if (!p) form.platform.focus();
@@ -541,7 +645,65 @@ function openDialog(p = null) {
 
 form.addEventListener('change', (ev) => {
   if (ev.target.name === 'mode') setMode(ev.target.value);
+  if (ev.target.name?.startsWith('plan')) updatePlanFields();
 });
+form.addEventListener('input', (ev) => {
+  if (ev.target.name?.startsWith('plan')) updatePlanFields();
+});
+
+function fillPlanFields(plan) {
+  const on = Boolean(plan && Number(plan.amount) > 0);
+  form.planOn.checked = on;
+  form.planAmount.value = on ? plan.amount : '';
+  form.planDay.value = on ? plan.day : new Date().getDate();
+  form.planStart.value = on ? plan.start : today();
+  form.planEnd.value = on && plan.end ? plan.end : '';
+  form.planNoEnd.checked = !(on && plan.end);
+  updatePlanFields();
+}
+
+/** Lee el plan del formulario (sin aplicar). Devuelve null si está desactivado. */
+function readPlanFields() {
+  if (!form.planOn.checked) return null;
+  return {
+    amount: Number(form.planAmount.value),
+    day: Math.min(31, Math.max(1, Math.round(Number(form.planDay.value) || 1))),
+    start: form.planStart.value || today(),
+    end: form.planNoEnd.checked ? null : form.planEnd.value || null,
+  };
+}
+
+function planFrom(oldPlan, edited) {
+  // Si no cambia el calendario, se respeta lo ya aplicado. Si cambia (o es nuevo),
+  // solo se sumarán las aportaciones a partir de hoy: lo anterior ya va en la cantidad.
+  const same = oldPlan && oldPlan.day === edited.day && oldPlan.start === edited.start;
+  return {
+    ...edited,
+    appliedUntil: same ? oldPlan.appliedUntil || today() : today(),
+    log: oldPlan?.log || [],
+  };
+}
+
+function updatePlanFields() {
+  const on = form.planOn.checked;
+  $('#plan-fields').hidden = !on;
+  form.planAmount.required = on;
+  form.planEnd.disabled = form.planNoEnd.checked;
+  form.planEnd.required = on && !form.planNoEnd.checked;
+  form.planEnd.min = form.planStart.value || '';
+  const hint = $('#plan-hint');
+  if (!on) { hint.textContent = ''; return; }
+  const edited = readPlanFields();
+  const old = positions.find((x) => x.id === editingId)?.plan;
+  const plan = planFrom(old, edited);
+  const next = nextOccurrence(plan, plan.appliedUntil);
+  const what = form.mode.value === 'manual' ? 'se sumará al saldo' : 'se comprará al precio de ese día';
+  hint.textContent = !(edited.amount > 0)
+    ? 'Pon cuánto aportas cada mes.'
+    : next
+      ? `Próxima: ${fmtDay(next)} (${what}). Lo que ya hayas aportado antes inclúyelo en la cantidad de arriba.`
+      : 'Con estas fechas no queda ninguna aportación por hacer.';
+}
 
 $('#search').addEventListener('input', (ev) => {
   clearTimeout(searchTimer);
@@ -641,6 +803,9 @@ form.addEventListener('submit', (ev) => {
     name: form.name.value.trim(),
     invested: form.invested.value === '' ? null : Number(form.invested.value),
   };
+  const oldPlan = positions.find((x) => x.id === p.id)?.plan;
+  const editedPlan = readPlanFields();
+  if (editedPlan && editedPlan.amount > 0) p.plan = planFrom(oldPlan, editedPlan);
   if (mode === 'live') {
     p.symbol = form.symbol.value.trim().toUpperCase();
     p.quantity = Number(form.quantity.value);
@@ -777,6 +942,10 @@ function renderDetailInfo(c) {
       rows.push(['Rentabilidad', `<span class="${pl >= 0 ? 'up' : 'down'}"><span class="money">${esc(signedEur(pl))}</span> (${esc(pctFmt.format(pl / inv))})</span>`]);
     }
   }
+  if (hasPlan(p)) {
+    const sum = planSummary(p);
+    rows.push(['Aportación', `<span class="money">${esc(eur.format(Number(p.plan.amount)))}</span>/mes · ${sum.next ? esc('próxima ' + fmtDay(sum.next)) : 'terminada'}`]);
+  }
   const old = staleNote(q);
   if (old) rows.push(['Aviso', `<span class="warn">${esc(old)}</span>`]);
   $('#d-stats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
@@ -804,6 +973,16 @@ $('#btn-refresh').addEventListener('click', refresh);
 $('#positions').addEventListener('click', (ev) => {
   const row = ev.target.closest('.pos');
   if (row) openDetail(positions.find((p) => p.id === row.dataset.id));
+});
+$('#plans').addEventListener('click', (ev) => {
+  const row = ev.target.closest('.plan-row');
+  if (row) openDialog(positions.find((p) => p.id === row.dataset.id));
+});
+$('#plans').addEventListener('keydown', (ev) => {
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList.contains('plan-row')) {
+    ev.preventDefault();
+    ev.target.click();
+  }
 });
 $('#positions').addEventListener('keydown', (ev) => {
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList.contains('pos')) {
@@ -917,4 +1096,5 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 applyTheme();
 applyPrivacy();
 render();
+if (!liveSymbols().length) applyPlans();
 refresh();
