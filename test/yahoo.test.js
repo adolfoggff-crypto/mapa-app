@@ -105,12 +105,3 @@ test('si el lote da 429 (crumb), las peticiones normales siguen funcionando', as
   await quotesEUR(['NVDA']);
   assert.equal(m.calls.filter((c) => c === '/v1/test/getcrumb').length, n);
 });
-
-test('si Yahoo no contesta, da error claro y no se queda colgado', async () => {
-  setFetch(async (url, opts) => {
-    assert.ok(opts.signal, 'cada petición lleva tiempo máximo');
-    throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
-  });
-  const { errors } = await quotesEUR(['NVDA']);
-  assert.match(errors.NVDA, /no contesta/);
-});

@@ -66,12 +66,6 @@ export const server = http.createServer(async (req, res) => {
   }
 });
 
-// Un error inesperado no debe tumbar la app entera: se registra y se sigue.
-process.on('unhandledRejection', (e) => console.error('Promesa sin capturar:', e));
-process.on('uncaughtException', (e) => console.error('Excepción sin capturar:', e));
-server.requestTimeout = 30_000;
-server.headersTimeout = 35_000;
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   server.listen(PORT, () => console.log(`Patrimonio en http://localhost:${PORT}`));
 }
